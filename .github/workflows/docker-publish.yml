@@ -3,6 +3,7 @@
 # Push su `hardened` (PR integrate e commit automatici dei domini):
 #   ghcr.io/lightwalker01/streamvix:latest e :sha-xxxxxxx
 # Tag `v*-h*` (es. v12.4.23-h1): anche :v12.4.23-h1
+# Dopo ogni pubblicazione: pulizia del registro (ultime 5 immagini sha-*, più latest e rilasci).
 
 name: Docker publish
 
@@ -30,8 +31,6 @@ jobs:
     permissions:
       contents: read
       packages: write      # push su GHCR
-      id-token: write      # attestazione di provenienza
-      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -73,14 +72,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Attestazione di provenienza
-        if: env.PUBLISH == 'true'
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
+          # Un solo manifest per immagine, senza attestazioni allegate
+          provenance: false
+          sbom: false
 
       - name: Riepilogo
         if: always()
@@ -101,3 +95,37 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
+
+  cleanup:
+    needs: image
+    if: needs.image.result == 'success' && (github.ref == 'refs/heads/hardened' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write    # richiede il ruolo Admin del repository nelle impostazioni del pacchetto
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      OWNER: ${{ github.repository_owner }}
+      PACKAGE: ${{ github.event.repository.name }}
+      KEEP: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Pulizia versioni GHCR
+        run: |
+          set -euo pipefail
+          gh api --paginate "/users/${OWNER}/packages/container/${PACKAGE}/versions" \
+            --jq '.[] | [.id, .created_at, (.metadata.container.tags | join(","))] | @tsv' > versions.tsv
+          echo "Versioni presenti: $(wc -l < versions.tsv)"
+          .github/scripts/ghcr-cleanup.sh versions.tsv | tee cleanup.log
+          {
+            echo "## Pulizia GHCR"
+            echo
+            echo '```'
+            cat cleanup.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
