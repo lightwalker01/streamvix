@@ -3,13 +3,12 @@
 # Push su `hardened` (PR integrate e commit automatici dei domini):
 #   ghcr.io/lightwalker01/streamvix:latest e :sha-xxxxxxx
 # Tag `v*-h*` (es. v12.4.23-h1): anche :v12.4.23-h1
-# Push sul ramo `ci/docker-publish`: solo build di collaudo, nessuna pubblicazione.
 
 name: Docker publish
 
 on:
   push:
-    branches: [hardened, ci/docker-publish]
+    branches: [hardened]
     tags: ['v*-h*']
   workflow_dispatch:
 
