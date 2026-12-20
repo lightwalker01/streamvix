@@ -1,0 +1,103 @@
+# Pubblicazione dell'immagine Docker (execution plan, fase 1: A5)
+#
+# Push su `hardened` (PR integrate e commit automatici dei domini):
+#   ghcr.io/lightwalker01/streamvix:latest e :sha-xxxxxxx
+# Tag `v*-h*` (es. v12.4.23-h1): anche :v12.4.23-h1
+
+name: Docker publish
+
+on:
+  push:
+    branches: [hardened]
+    tags: ['v*-h*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  PUBLISH: ${{ github.ref == 'refs/heads/hardened' || startsWith(github.ref, 'refs/tags/v') }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write      # push su GHCR
+      id-token: write      # attestazione di provenienza
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login a GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag e metadati
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,prefix=sha-
+            type=ref,event=tag
+          labels: |
+            org.opencontainers.image.title=StreamViX (fork hardened)
+            org.opencontainers.image.description=Fork personale di qwertyuiop8899/StreamViX, a scopo didattico
+            org.opencontainers.image.licenses=GPL-3.0
+            org.opencontainers.image.base.name=docker.io/library/node:20-slim
+
+      - name: Build (e push se pubblicazione)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Attestazione di provenienza
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          {
+            echo "## Docker publish"
+            echo
+            if [ "${PUBLISH}" = "true" ]; then
+              echo "Immagine pubblicata (\`linux/amd64\`), digest \`${DIGEST}\`:"
+            else
+              echo "Solo build di collaudo, nessuna pubblicazione. Tag che verrebbero usati:"
+            fi
+            echo
+            echo '```'
+            echo "${TAGS}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
