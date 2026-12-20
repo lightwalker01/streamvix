@@ -1,0 +1,200 @@
+# Sync con l'upstream (execution plan, fase 1: A1, A2, A3)
+#
+# A1  allinea `main` del fork all'upstream, solo in avanti (fast-forward)
+# A2  porta su `hardened` solo config/domains.json, se cambiato
+# A3  elenca i commit upstream non ancora valutati per `hardened`
+#
+# Le scritture usano il secret UPSTREAM_SYNC_TOKEN (token personale del
+# proprietario): il token standard non può aggiornare i file dei workflow
+# né scrivere su `hardened`, che richiede una pull request.
+
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: '17 23 * * *' # ogni giorno 23:17 UTC, dopo l'ultimo aggiornamento domini dell'upstream (22:00)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Solo verifica: calcola cosa farebbe, senza scrivere nulla'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: qwertyuiop8899/StreamViX
+  UPSTREAM_BRANCH: main
+  MIRROR_BRANCH: main
+  TARGET_BRANCH: hardened
+  DOMAINS_FILE: config/domains.json
+  # Commit upstream che riguardano solo questi file non vanno valutati (arrivano con A2)
+  DOMAINS_ONLY_FILES: 'config/domains.json config/domains.jsonbk attenzione.check'
+  IGNORE_FILE: .github/upstream-ignore.txt
+  GIT_AUTHOR_NAME: lightwalker01
+  GIT_AUTHOR_EMAIL: 7263833+lightwalker01@users.noreply.github.com
+  GIT_COMMITTER_NAME: lightwalker01
+  GIT_COMMITTER_EMAIL: 7263833+lightwalker01@users.noreply.github.com
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Controllo prerequisiti
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Secret UPSTREAM_SYNC_TOKEN mancante o vuoto"
+            exit 1
+          fi
+          {
+            echo "## Sync upstream"
+            echo
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "**Modalità verifica**: nessuna scrittura."
+            else
+              echo "**Modalità operativa**."
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Checkout di hardened
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_BRANCH }}
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Recupero di main e upstream
+        run: |
+          set -euo pipefail
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags --filter=blob:none origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}"
+          git fetch --no-tags --filter=blob:none upstream "+refs/heads/${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+      - name: A1 - Allineamento di main
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          counts=$(git rev-list --left-right --count "origin/${MIRROR_BRANCH}...upstream/${UPSTREAM_BRANCH}")
+          behind=$(cut -f1 <<<"$counts")  # commit presenti solo in main
+          ahead=$(cut -f2 <<<"$counts")   # commit upstream mancanti in main
+          echo "Upstream avanti di ${ahead}, main con ${behind} commit propri"
+
+          if [ "${behind}" -gt 0 ]; then
+            echo "::error::${MIRROR_BRANCH} ha ${behind} commit che l'upstream non ha: allineamento solo in avanti impossibile. Intervento manuale richiesto."
+            echo "- **A1**: ❌ \`${MIRROR_BRANCH}\` divergente (${behind} commit propri). Nessuna modifica." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "${ahead}" -eq 0 ]; then
+            echo "- **A1**: \`${MIRROR_BRANCH}\` già allineato." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "- **A1**: \`${MIRROR_BRANCH}\` verrebbe avanzato di ${ahead} commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          result=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/merge-upstream" -f branch="${MIRROR_BRANCH}" --jq '.merge_type')
+          if [ "${result}" != "fast-forward" ]; then
+            echo "::error::merge-upstream ha risposto '${result}' invece di 'fast-forward'"
+            exit 1
+          fi
+          echo "- **A1**: \`${MIRROR_BRANCH}\` avanzato di ${ahead} commit." >> "$GITHUB_STEP_SUMMARY"
+          git fetch --no-tags --filter=blob:none origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}"
+
+      - name: A2 - Domini su hardened
+        run: |
+          set -euo pipefail
+          # In verifica main non è stato aggiornato: si legge direttamente l'upstream
+          if [ "${DRY_RUN}" = "true" ]; then src="upstream/${UPSTREAM_BRANCH}"; else src="origin/${MIRROR_BRANCH}"; fi
+
+          new=$(mktemp)
+          git show "${src}:${DOMAINS_FILE}" > "${new}"
+          if ! jq -e 'type == "object" and length > 0' "${new}" > /dev/null; then
+            echo "::error::${DOMAINS_FILE} di ${src} non è un oggetto JSON valido: nessuna modifica"
+            exit 1
+          fi
+
+          if cmp -s "${new}" "${DOMAINS_FILE}"; then
+            echo "- **A2**: domini già allineati." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          changes=$(jq -rn --slurpfile a "${DOMAINS_FILE}" --slurpfile b "${new}" '
+            ($a[0]) as $old | ($b[0]) as $cur
+            | [($old + $cur) | keys[] as $k
+               | select($old[$k] != $cur[$k])
+               | "| `\($k)` | \($old[$k] // "—") | \($cur[$k] // "—") |"] | .[]')
+          {
+            echo "- **A2**: domini cambiati:"
+            echo
+            echo "| Chiave | Prima | Dopo |"
+            echo "| --- | --- | --- |"
+            echo "${changes}"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "  (verifica: nessun commit)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          cp "${new}" "${DOMAINS_FILE}"
+          git add "${DOMAINS_FILE}"
+          git commit -m "chore(domains): sync da upstream" -m "Origine: ${UPSTREAM_REPO}@$(git rev-parse --short "${src}")"
+          git push origin "HEAD:${TARGET_BRANCH}"
+          echo "  Commit \`$(git rev-parse --short HEAD)\` su \`${TARGET_BRANCH}\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: A3 - Commit upstream da valutare
+        run: |
+          set -euo pipefail
+          ignore=""
+          if [ -f "${IGNORE_FILE}" ]; then ignore=$(grep -oE '^[0-9a-f]{7,40}' "${IGNORE_FILE}" || true); fi
+
+          rows=""
+          count=0
+          # --cherry-pick esclude i commit già portati su hardened con cherry-pick
+          while IFS=$'\t' read -r sha date author subject; do
+            files=$(git diff-tree --no-commit-id --name-only -r "${sha}")
+            only_domains=true
+            for f in ${files}; do
+              case " ${DOMAINS_ONLY_FILES} " in *" ${f} "*) ;; *) only_domains=false ;; esac
+            done
+            [ -z "${files}" ] && only_domains=false
+            "${only_domains}" && continue
+            skip=false
+            for i in ${ignore}; do [[ "${sha}" == "${i}"* ]] && skip=true; done
+            "${skip}" && continue
+            count=$((count + 1))
+            if [ "${count}" -le 50 ]; then
+              rows+="| [\`${sha:0:7}\`](https://github.com/${UPSTREAM_REPO}/commit/${sha}) | ${date} | ${author} | ${subject//|/\\|} |"$'\n'
+            fi
+          done < <(git log --no-merges --cherry-pick --right-only --format=$'%H\t%ad\t%an\t%s' --date=short \
+                     "HEAD...upstream/${UPSTREAM_BRANCH}")
+
+          {
+            if [ "${count}" -eq 0 ]; then
+              echo "- **A3**: nessun commit upstream da valutare."
+            else
+              echo "- **A3**: ${count} commit upstream da valutare (domini esclusi, più recenti in alto):"
+              echo
+              echo "| Commit | Data | Autore | Titolo |"
+              echo "| --- | --- | --- | --- |"
+              printf '%s' "${rows}"
+              if [ "${count}" -gt 50 ]; then echo "| … | | | altri $((count - 50)) |"; fi
+              echo
+              echo "Per scartarne uno in modo definitivo, aggiungerne l'hash a \`${IGNORE_FILE}\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
