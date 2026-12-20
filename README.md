@@ -1,3 +1,10 @@
+> [!IMPORTANT]
+> **Fork personale di [qwertyuiop8899/StreamViX](https://github.com/qwertyuiop8899/StreamViX).**
+> Questo fork nasce dal lavoro originale esclusivamente per ottimizzazioni, miglioramenti e personalizzazioni.
+> È un progetto esclusivamente personale e a scopo didattico: non è affiliato all'autore originale, non offre istanze pubbliche né supporto.
+> Il codice originale e i relativi crediti appartengono ai rispettivi autori. Le istruzioni che seguono si riferiscono al progetto originale.
+> Analisi tecnica e piani di lavoro sono in [`Docs/`](Docs/).
+
 
 <img width="230" height="293" alt="icon" src="https://github.com/user-attachments/assets/11ef8b0e-6d55-44a4-9ccc-ae7031e99f34" />
 
