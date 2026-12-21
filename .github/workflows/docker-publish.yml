@@ -59,7 +59,7 @@ jobs:
             org.opencontainers.image.title=StreamViX (fork hardened)
             org.opencontainers.image.description=Fork personale di qwertyuiop8899/StreamViX, a scopo didattico
             org.opencontainers.image.licenses=GPL-3.0
-            org.opencontainers.image.base.name=docker.io/library/node:20-slim
+            org.opencontainers.image.base.name=docker.io/library/node:26-trixie-slim
 
       - name: Build (e push se pubblicazione)
         id: build

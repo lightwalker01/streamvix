@@ -24,7 +24,7 @@ concurrency:
 
 env:
   PNPM_VERSION: 8.15.5 # come nel Dockerfile
-  NODE_VERSION: 20     # come l'immagine base del Dockerfile
+  NODE_VERSION: 26     # come l'immagine base del Dockerfile
 
 jobs:
   build:

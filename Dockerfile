@@ -1,5 +1,5 @@
-# Scegli un'immagine Node.jsdi base
-FROM node:20-slim
+# Immagine base: Node 26 LTS su Debian 13 (trixie), versione di Debian esplicita
+FROM node:26-trixie-slim
 ARG CACHE_BUST=23
 RUN echo "Cache bust: $CACHE_BUST"
 
@@ -32,8 +32,8 @@ COPY . .
 # Assicura che l'utente node sia proprietario della directory dell'app e del suo contenuto
 RUN chown -R node:node /usr/src/app
 
-# IMPORTANTE: Imposta le variabili d'ambiente per Python
-ENV PYTHONPATH=/usr/local/lib/python3.11/dist-packages:/usr/lib/python3.11/dist-packages
+# I pacchetti installati con pip sono già nel percorso predefinito di Python:
+# niente PYTHONPATH legato a una versione specifica
 ENV PATH="/usr/local/bin:/usr/bin:$PATH"
 
 # Torna all'utente node per le operazioni di pnpm e l'esecuzione dell'app
