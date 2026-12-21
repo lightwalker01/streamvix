@@ -43,9 +43,8 @@ function getProxyForRequest(): string | null {
  * Create axios config with optional proxy
  */
 function createAxiosConfig(headers: any, proxy?: string | null, timeout = 15000): any {
-  // Disabilita SSL verification globalmente per questo processo
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
+  // La verifica TLS è disattivata solo per le richieste DLHD, tramite gli agent
+  // qui sotto. Non impostare NODE_TLS_REJECT_UNAUTHORIZED: varrebbe per tutto il processo.
   const config: any = {
     headers,
     timeout,
