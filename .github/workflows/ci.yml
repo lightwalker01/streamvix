@@ -1,0 +1,126 @@
+# Controlli automatici (execution plan, fase 1: A4)
+#
+# Girano su ogni push dei rami di lavoro e su ogni PR verso `hardened`:
+#   - build TypeScript, con lo stesso gestore pacchetti del Dockerfile
+#   - build dell'immagine Docker, avvio del container e controllo di /manifest.json
+# Nessuna pubblicazione: l'immagine resta sul runner.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [hardened]
+  push:
+    branches: ['fix/**', 'feat/**', 'chore/**', 'ci/**', 'refactor/**', 'test/**']
+    paths-ignore: ['Docs/**', '**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PNPM_VERSION: 8.15.5 # come nel Dockerfile
+  NODE_VERSION: 20     # come l'immagine base del Dockerfile
+
+jobs:
+  build:
+    name: Build TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Installazione dipendenze
+        run: npx -y "pnpm@${PNPM_VERSION}" install --prod=false
+
+      - name: Build
+        run: npx -y "pnpm@${PNPM_VERSION}" run build
+
+  docker:
+    name: Docker build e avvio
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: streamvix:ci
+      PORT: 7860
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build immagine
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,scope=ci
+
+      - name: Avvio e controllo di /manifest.json
+        run: |
+          set -euo pipefail
+          docker run -d --name streamvix -p "${PORT}:7860" "${IMAGE}"
+          start=$(date +%s)
+          code=000
+          for _ in $(seq 1 60); do
+            code=$(curl -s -o manifest.json -w '%{http_code}' "http://127.0.0.1:${PORT}/manifest.json" || true)
+            [ "${code}" = "200" ] && break
+            if [ "$(docker inspect -f '{{.State.Running}}' streamvix)" != "true" ]; then
+              echo "::error::Il container si è fermato durante l'avvio"
+              break
+            fi
+            sleep 2
+          done
+          elapsed=$(( $(date +%s) - start ))
+          if [ "${code}" != "200" ]; then
+            echo "::error::/manifest.json non risponde (HTTP ${code}) dopo ${elapsed}s"
+            exit 1
+          fi
+          jq -e '.id and .version and (.resources | map(if type == "string" then . else .name end) | index("stream"))' manifest.json > /dev/null \
+            || { echo "::error::manifest.json senza id, version o risorsa stream"; exit 1; }
+          echo "STARTUP_S=${elapsed}" >> "$GITHUB_ENV"
+
+      - name: Stabilità dopo 30 secondi
+        run: |
+          set -euo pipefail
+          sleep 30
+          if [ "$(docker inspect -f '{{.State.Running}}' streamvix)" != "true" ]; then
+            echo "::error::Il container si è fermato dopo l'avvio"
+            exit 1
+          fi
+          curl -sf -o /dev/null "http://127.0.0.1:${PORT}/manifest.json"
+
+      - name: Riepilogo
+        if: always()
+        run: |
+          size=$(docker image inspect "${IMAGE}" --format '{{.Size}}' 2>/dev/null | awk '{printf "%.0f MB", $1/1000000}' || echo "n/d")
+          mem=$(docker stats --no-stream --format '{{.MemUsage}}' streamvix 2>/dev/null || echo "n/d")
+          {
+            echo "## CI"
+            echo
+            echo "| Misura | Valore |"
+            echo "| --- | --- |"
+            echo "| Dimensione immagine | ${size} |"
+            echo "| Avvio fino a /manifest.json | ${STARTUP_S:-n/d} s |"
+            echo "| RAM dopo 30 s | ${mem} |"
+            if [ -f manifest.json ]; then
+              echo "| Manifest | $(jq -r '"\(.id) \(.version)"' manifest.json 2>/dev/null) |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log del container
+        if: failure()
+        run: docker logs --tail 200 streamvix || true
