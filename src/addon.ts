@@ -1,3 +1,4 @@
+import './utils/consoleRedaction'; // per primo: maschera le credenziali in tutti i log (P17)
 import { addonBuilder, getRouter, Manifest, Stream } from "stremio-addon-sdk";
 import { getStreamContent, VixCloudStreamInfo, ExtractorConfig } from "./extractor";
 import { mapLegacyProviderName, buildUnifiedStreamName, providerLabel } from './utils/unifiedNames';
