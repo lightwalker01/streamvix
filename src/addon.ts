@@ -9,6 +9,7 @@ import { registerDonationRoutes, getDonationStream } from './utils/donation';
 import * as path from 'path';
 import express, { Request, Response, NextFunction } from 'express';
 import { verifyParts } from './utils/urlSigning';
+import { adminGuard } from './utils/adminGuard';
 import fetch from 'node-fetch';
 import { AnimeUnityProvider } from './providers/animeunity-provider';
 import { AnimeWorldProvider } from './providers/animeworld-provider';
@@ -6964,6 +6965,10 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
         next();
     });
 });
+
+// Endpoint di manutenzione solo con token. Va dopo il middleware qui sopra, che riscrive
+// req.url togliendo /free: prima, /free/live/update passerebbe senza controllo.
+app.use(adminGuard);
 
 registerDonationRoutes(app);
 
