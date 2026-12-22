@@ -95,7 +95,7 @@ Tre conseguenze pratiche:
 
 ## Problemi trovati
 
-Su tutta la codebase emergono 17 problemi: 2 critici, 3 alti, 7 medi e 5 bassi. I due critici permettono, nelle condizioni sbagliate, di intercettare il traffico o di eseguire codice sul server.
+Su tutta la codebase emergono 18 problemi: 2 critici, 3 alti, 8 medi e 5 bassi. I due critici permettono, nelle condizioni sbagliate, di intercettare il traffico o di eseguire codice sul server.
 
 | ID | Gravità | Problema e impatto | Dove |
 | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ Su tutta la codebase emergono 17 problemi: 2 critici, 3 alti, 7 medi e 5 bassi. 
 | P15 | Bassa | **Codice morto e duplicato.** 11 file di backup versionati, blocchi marcati “(RIMOSSO)”, lo script `start` non più usato, `jsdom` tra le dipendenze ma mai importato, quattro client HTTP diversi (axios, node-fetch, undici, got-scraping). Il parser M3U di Z-Eventi e AK-Eventi è copiato pari pari. | tutto il repository |
 | P16 | Bassa | **Porta che cambia da sola.** Se la 7860 è occupata, il server prova fino alla 7870 senza fermarsi: nel container resta in ascolto su una porta non pubblicata e sembra spento. | `src/addon.ts:9686` |
 | P17 | Bassa | **Password MFP nell’URL.** La configurazione, password MFP compresa, viaggia in base64 nell’URL del manifest e finisce nei log quando il debug è attivo. È un limite di Stremio, ma va tenuto presente prima di condividere il link o i log. | middleware in `src/addon.ts` |
+| P18 | Media | **Variabili documentate senza effetto.** `Enable_Live_TV`, `ANIMEUNITY_ENABLED`, `ANIMESATURN_ENABLED` e `BOTHLINK` sono nel README ma il codice non le legge (le ultime tre solo da `src/utils/config.ts`, che nessuno importa). `DISABLE_LIVE_EVENTS` è fissata a `false` nel codice. Le funzioni si scelgono per utente dalla pagina di configurazione, ma aggiornamenti e processi in background partono sempre: oggi non c’è modo di spegnerli. | `src/addon.ts:61`, `src/utils/config.ts`, `README.md` |
 
 ## Consumo di RAM
 
@@ -125,14 +126,13 @@ I circa 350 MB osservati sono coerenti con la struttura del progetto: non c’è
 - **Processi Python (P6)**: ogni interprete con `curl_cffi`, `lxml` e `requests` occupa indicativamente 30–60 MB. All’avvio ne girano diversi insieme (Vavoo, TVTap, `Live.py`, PPV, warmup OCR), più uno per ogni richiesta Eurostreaming. Rientrano nel conteggio del container.
 - **Base di Node**: un solo processo carica tutti i provider, gli estrattori e circa 20 timer, con dipendenze pesanti (cheerio, got-scraping, winston, axios…). A questo si aggiungono le cache senza limite (P7), che crescono lentamente con l’uso.
 
-Interventi rapidi, senza toccare il codice:
+Interventi rapidi, senza toccare il codice (verificati nel codice; altre variabili citate nel README non hanno effetto, vedi P18):
 
 | Variabile o impostazione | Effetto |
 | --- | --- |
 | `NODE_OPTIONS=--max-old-space-size=192` | Obbliga V8 a fare garbage collection prima e a tenere l’heap più compatto |
-| `STREAMVIX_DISABLE_UPROT_WARMUP=1` | Toglie il processo OCR ogni 60 s |
-| `DISABLE_LIVE_EVENTS` | Disattiva eventi live, `Live.py` e relativi scheduler, se non li usi |
-| `"enabled": false` in `config/epg_config.json` | Elimina il picco dell’EPG, se non ti serve la guida TV |
+| `STREAMVIX_DISABLE_UPROT_WARMUP=1` | Toglie il processo OCR periodico del warmup uprot/clicka |
+| `"enabled": false` in `config/epg_config.json` | Elimina il picco dell’EPG, se non ti serve la guida TV; il file però è dentro l’immagine, quindi va montato come volume |
 | `PPV_ENABLE` e `TVTAP_ENABLE` lasciati a `0` | Evita i relativi processi Python (sono già spenti di default) |
 | `mem_limit` nel compose | Rende il limite esplicito invece di scoprirlo quando il sistema va sotto pressione |
 
