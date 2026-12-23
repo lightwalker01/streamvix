@@ -143,7 +143,7 @@ Effetti e limiti:
 
 ## Consumo di RAM
 
-> Aggiornamento del 23/12/2026: alle cause strutturali si aggiungono due difetti che fanno crescere la memoria nativa nel tempo. Diagnosi e correzioni previste sono in [execution-plan.md](execution-plan.md), voce I1.
+> Aggiornamento del 23/12/2026: alle cause strutturali si aggiungono due difetti che fanno crescere la memoria nativa nel tempo. Entrambi sono corretti; diagnosi e misure sono in [execution-plan.md](execution-plan.md), voce I1.
 
 I circa 350 MB osservati sono coerenti con la struttura del progetto: tre fattori si sommano. Le cifre che seguono vengono dalla lettura del codice, non da misure; per i numeri reali c’è `/admin/heap-snapshot`, attivabile impostando `ADMIN_TOKEN`.
 
