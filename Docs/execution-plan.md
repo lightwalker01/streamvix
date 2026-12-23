@@ -30,7 +30,7 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 1. **Sicurezza**: S2, S3 e S6 nel ramo `fix/sicurezza`; prova del container su CasaOS; PR e merge su `hardened`.
 2. **Segnalazione upstream**: PR con le stesse correzioni, da rami basati su `main`, solo dopo il punto 1.
 3. **Memoria**: R6 e R7, anticipati dalla fase 4; nuova misura di almeno 24 ore.
-4. **Node 26**: S4.
+4. **Node 26**: S4. Prima, senza attendere la memoria, Node 22 (S7): chiude CVE-2026-111497 ed è supportato fino ad aprile 2027.
 5. **Profilo minimo**: F2–F7.
 6. **Immagine**, poi il resto delle fasi 4 e 5.
 
@@ -93,6 +93,7 @@ Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A
 | S4 | P5 | `chore/p5-node26` | Passare a Node 26 LTS (alternativa: 24) | Build e avvio corretti; `engines` aggiornato |
 | S5 | P17 | `fix/p17-redact-logs` | Mascherare credenziali nei log, riprendendo le PR upstream #763 e #765 | Nessuna password MFP nei log in modalità debug |
 | S6 | P19 | `fix/sicurezza` | Aggiunta il 22/12/2026. `/vixsynthetic` accetta solo URL firmati dall'addon e restituisce solo playlist HLS | Senza firma: 403 (✅); riproduzione VixSrc FHD via MFP (✅ su CasaOS); la variante diretta usa la stessa firma |
+| S7 | P5 | `fix/node22` | Aggiunta il 23/12/2026. Node 22 come tappa intermedia, dalla PR upstream #773 di Luca Zanon: Node 20 non riceverà la correzione di CVE-2026-111497 (esecuzione di codice da remoto nel decoder Brotli) e l'addon decomprime risposte di siti esterni | Build e avvio corretti; confronto dei link con l'istanza precedente |
 
 ### Prova su CasaOS (23/12/2026)
 
