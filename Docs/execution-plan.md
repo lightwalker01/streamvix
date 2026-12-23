@@ -20,8 +20,8 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 | --- | --- |
 | 0 — Impostazioni | Completata (passi 1–8) |
 | 1 — Automazione | Completata: sync giornaliero (#1), pubblicazione GHCR (#2, #3), CI con controlli obbligatori (#4) |
-| 2 — Sicurezza | S1 (#5) e S5 (#6) integrati; S2, S3 e S6 applicati nel ramo `fix/sicurezza`, da provare su CasaOS prima del merge; S4 (Node 26) riprende dopo le correzioni alla memoria |
-| 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F6 in attesa di via libera |
+| 2 — Sicurezza | S1 (#5) e S5 (#6) integrati; S2, S3 e S6 applicati nel ramo `fix/sicurezza` e provati su CasaOS, pronti per il merge; S4 (Node 26) riprende dopo le correzioni alla memoria |
+| 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F7 in attesa di via libera |
 | 4 — RAM e stabilità | R6 e R7 anticipati: diagnosi completata (voce I1), correzioni da scrivere |
 | 3, resto della 4, 5 | Da iniziare |
 
@@ -31,7 +31,7 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 2. **Segnalazione upstream**: PR con le stesse correzioni, da rami basati su `main`, solo dopo il punto 1.
 3. **Memoria**: R6 e R7, anticipati dalla fase 4; nuova misura di almeno 24 ore.
 4. **Node 26**: S4.
-5. **Profilo minimo**: F2–F6.
+5. **Profilo minimo**: F2–F7.
 6. **Immagine**, poi il resto delle fasi 4 e 5.
 
 ## Decisioni
@@ -88,11 +88,24 @@ Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A
 | ID | Problema | Ramo | Intervento | Criterio di accettazione |
 | --- | --- | --- | --- | --- |
 | S1 | P1 | `fix/p1-tls` | Togliere la disattivazione globale di TLS; eccezione solo sulle chiamate che ne hanno bisogno | Nessuna assegnazione a `NODE_TLS_REJECT_UNAUTHORIZED` nel codice; i canali interessati funzionano |
-| S2 | P2 | `fix/sicurezza` | Rimuovere l'esecuzione di codice remoto. Applicato: `dropload.ts` usa solo la decodifica statica | Nessun `new Function`/`eval` su contenuto scaricato (✅); estrazione verificata su 3 titoli (da fare su CasaOS) |
-| S3 | P3, P4 | `fix/sicurezza` | Middleware unico con `ADMIN_TOKEN` sugli endpoint di servizio. Variazione: niente whitelist, il codice DLHD è rimosso perché il servizio non esiste più | Senza token: 401, o 403 se `ADMIN_TOKEN` non è impostato; con token: comportamento invariato (✅ in locale) |
+| S2 | P2 | `fix/sicurezza` | Rimuovere l'esecuzione di codice remoto. Applicato: `dropload.ts` usa solo la decodifica statica | Nessun `new Function`/`eval` su contenuto scaricato (✅); estrazione su 3 titoli non verificata dal vivo: nessun link Dropload trovato durante le prove |
+| S3 | P3, P4 | `fix/sicurezza` | Middleware unico con `ADMIN_TOKEN` sugli endpoint di servizio. Variazione: niente whitelist, il codice DLHD è rimosso perché il servizio non esiste più | Senza token: 401, o 403 se `ADMIN_TOKEN` non è impostato; con token: comportamento invariato (✅ anche su CasaOS) |
 | S4 | P5 | `chore/p5-node26` | Passare a Node 26 LTS (alternativa: 24) | Build e avvio corretti; `engines` aggiornato |
 | S5 | P17 | `fix/p17-redact-logs` | Mascherare credenziali nei log, riprendendo le PR upstream #763 e #765 | Nessuna password MFP nei log in modalità debug |
-| S6 | P19 | `fix/sicurezza` | Aggiunta il 22/12/2026. `/vixsynthetic` accetta solo URL firmati dall'addon e restituisce solo playlist HLS | Senza firma: 403 (✅); riproduzione VixSrc diretta e via MFP (da fare su CasaOS) |
+| S6 | P19 | `fix/sicurezza` | Aggiunta il 22/12/2026. `/vixsynthetic` accetta solo URL firmati dall'addon e restituisce solo playlist HLS | Senza firma: 403 (✅); riproduzione VixSrc FHD via MFP (✅ su CasaOS); la variante diretta usa la stessa firma |
+
+### Prova su CasaOS (23/12/2026)
+
+Container costruito dal ramo `fix/sicurezza` e confrontato con l'istanza in uso, a parità di configurazione: 3 film, 4 serie e 12 canali TV.
+
+| Esito | Link |
+| --- | --- |
+| Funzionanti in entrambe | 22 |
+| Rotti in entrambe | 17 |
+| Assenti nella nuova, già rotti nella vecchia | 4 (uno è il link DLHD rimosso di proposito) |
+| Peggiorati | 1, non confermato: ripetendo la prova il link funziona in entrambe |
+
+VixSrc FHD funziona su 7 titoli su 7. Gli endpoint protetti rispondono come previsto.
 
 ## Fase 2b — Profilo minimo: solo film e serie
 
@@ -106,6 +119,7 @@ Le funzioni non usate oggi restano attive di default e consumano RAM anche se ne
 | F4 | Manifest e cataloghi coerenti: con i default solo film e serie, senza canali TV né anime | `feat/feature-flags` | `/manifest.json` contiene solo i tipi attivi |
 | F5 | Provider film/serie che dipendono da Python (es. Eurostreaming, shortener con OCR) attivabili singolarmente | `feat/feature-flags` | Con Python spento i provider restanti funzionano |
 | F6 | `docker-compose.yml` d'esempio con tutte le variabili commentate e i default | `feat/feature-flags` | Riaccendendo una funzione dal compose, questa torna a funzionare |
+| F7 | Timeout configurabili: un valore generale e uno per provider, con i default attuali e sotto il limite di 30 s per provider. Oggi sono quasi tutti fissi (Guardoserie 1 s, CB01 5 s) | `feat/timeout-config` | Senza variabili il comportamento non cambia |
 
 Questa fase riduce la RAM più di tutte le altre. Va misurata contro la base C0.
 
@@ -151,6 +165,8 @@ In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del ke
 | M3 | P12 | `feat/remote-validation` | Validazione di schema e host per playlist e JSON remoti |
 | M4 | P11 | `refactor/split-addon` | `addon.ts` diviso in moduli senza cambiare logica; logging con livelli |
 | M5 | P11 | `test/extractors` | Primi test automatici sugli estrattori più usati |
+| M6 | — | `fix/etichetta-proxy` | I link VixSrc FHD che passano da MFP mostrano "Proxy (OFF)": riconoscere il proxy anche quando è codificato dentro `src` |
+| M7 | — | `test/confronto-istanze` | Portare nel repository lo script che confronta due istanze sugli stessi titoli |
 
 ## Da indagare
 
