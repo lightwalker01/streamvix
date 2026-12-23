@@ -1,6 +1,6 @@
 # Execution plan — ramo `hardened`
 
-Bozza del 20/12/2026. Riferimenti ai problemi (P1–P17): [analisi-tecnica.md](analisi-tecnica.md).
+Bozza del 20/12/2026, aggiornata il 23/12/2026. Riferimenti ai problemi (P1–P19): [analisi-tecnica.md](analisi-tecnica.md).
 
 Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, più leggero e pubblicato come immagine propria. Il lavoro è diviso in fasi; ogni attività è un ramo e una pull request verso `hardened`.
 
@@ -14,15 +14,25 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 - **Versioni** `vX.Y.Z-hN` (es. `v12.4.23-h1`), changelog in `Docs/CHANGELOG.md`.
 - **Misurare prima e dopo**: dimensione immagine, RSS a riposo e picco durante l'aggiornamento EPG.
 
-## Stato al 22/12/2026
+## Stato al 23/12/2026
 
 | Fase | Stato |
 | --- | --- |
 | 0 — Impostazioni | Completata (passi 1–8) |
 | 1 — Automazione | Completata: sync giornaliero (#1), pubblicazione GHCR (#2, #3), CI con controlli obbligatori (#4) |
-| 2 — Sicurezza | S1 (#5) e S5 (#6) integrati; S2 e S3 pronti, in attesa dell'accordo con l'autore originale; S4 (Node 26) sospeso per I1 |
+| 2 — Sicurezza | S1 (#5) e S5 (#6) integrati; S2, S3 e S6 applicati nel ramo `fix/sicurezza`, da provare su CasaOS prima del merge; S4 (Node 26) riprende dopo le correzioni alla memoria |
 | 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F6 in attesa di via libera |
-| 3, 4, 5 | Da iniziare |
+| 4 — RAM e stabilità | R6 e R7 anticipati: diagnosi completata (voce I1), correzioni da scrivere |
+| 3, resto della 4, 5 | Da iniziare |
+
+### Ordine di esecuzione (rivisto il 23/12/2026)
+
+1. **Sicurezza**: S2, S3 e S6 nel ramo `fix/sicurezza`; prova del container su CasaOS; PR e merge su `hardened`.
+2. **Segnalazione upstream**: PR con le stesse correzioni, da rami basati su `main`, solo dopo il punto 1.
+3. **Memoria**: R6 e R7, anticipati dalla fase 4; nuova misura di almeno 24 ore.
+4. **Node 26**: S4.
+5. **Profilo minimo**: F2–F6.
+6. **Immagine**, poi il resto delle fasi 4 e 5.
 
 ## Decisioni
 
@@ -59,7 +69,7 @@ Checklist:
 - [x] 4–5 Token e secret `UPSTREAM_SYNC_TOKEN` (da verificare alla prima esecuzione di A1)
 - [x] 6 Permessi Actions in scrittura
 - [x] 7 Ruleset su `hardened`
-- [ ] 8 Pacchetto GHCR pubblico (dopo A5)
+- [x] 8 Pacchetto GHCR pubblico
 
 ## Fase 1 — Automazione
 
@@ -73,15 +83,16 @@ Checklist:
 
 ## Fase 2 — Sicurezza
 
-Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A4 (controlli automatici sulle PR, così ogni correzione viene verificata), poi S1, S5, S4; S2 e S3 dopo la segnalazione privata all'autore originale, perché anche il codice di una correzione pubblica rivela la vulnerabilità.
+Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A4 (controlli automatici sulle PR, così ogni correzione viene verificata), poi S1 e S5, quindi S2, S3 e S6 insieme dopo la segnalazione privata all'autore originale. S4 segue le correzioni alla memoria.
 
 | ID | Problema | Ramo | Intervento | Criterio di accettazione |
 | --- | --- | --- | --- | --- |
 | S1 | P1 | `fix/p1-tls` | Togliere la disattivazione globale di TLS; eccezione solo sulle chiamate che ne hanno bisogno | Nessuna assegnazione a `NODE_TLS_REJECT_UNAUTHORIZED` nel codice; i canali interessati funzionano |
-| S2 | P2 | `fix/p2-extractor` | Rimuovere l'esecuzione di codice remoto | Nessun `new Function`/`eval` su contenuto scaricato; estrazione verificata su 3 titoli |
-| S3 | P3, P4 | `fix/p3-p4-admin-auth` | Middleware unico con `ADMIN_TOKEN` sugli endpoint di servizio; whitelist di host per l'endpoint proxy | Senza token: 401; con token: comportamento invariato |
+| S2 | P2 | `fix/sicurezza` | Rimuovere l'esecuzione di codice remoto. Applicato: `dropload.ts` usa solo la decodifica statica | Nessun `new Function`/`eval` su contenuto scaricato (✅); estrazione verificata su 3 titoli (da fare su CasaOS) |
+| S3 | P3, P4 | `fix/sicurezza` | Middleware unico con `ADMIN_TOKEN` sugli endpoint di servizio. Variazione: niente whitelist, il codice DLHD è rimosso perché il servizio non esiste più | Senza token: 401, o 403 se `ADMIN_TOKEN` non è impostato; con token: comportamento invariato (✅ in locale) |
 | S4 | P5 | `chore/p5-node26` | Passare a Node 26 LTS (alternativa: 24) | Build e avvio corretti; `engines` aggiornato |
 | S5 | P17 | `fix/p17-redact-logs` | Mascherare credenziali nei log, riprendendo le PR upstream #763 e #765 | Nessuna password MFP nei log in modalità debug |
+| S6 | P19 | `fix/sicurezza` | Aggiunta il 22/12/2026. `/vixsynthetic` accetta solo URL firmati dall'addon e restituisce solo playlist HLS | Senza firma: 403 (✅); riproduzione VixSrc diretta e via MFP (da fare su CasaOS) |
 
 ## Fase 2b — Profilo minimo: solo film e serie
 
@@ -128,6 +139,8 @@ In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del ke
 | R3 | P7 | `fix/p7-cache-limits` | Cache LRU con dimensione e scadenza al posto delle `Map` senza limite | RSS stabile dopo 24 ore di uso |
 | R4 | P10 | `fix/p10-async` | `execSync`/`spawnSync` sostituiti da versioni asincrone | Il server risponde durante gli aggiornamenti |
 | R5 | P16 | `fix/p16-port` | Errore esplicito se la porta è occupata | Il container termina invece di cambiare porta |
+| R6 | I1 | `fix/memoria-eventi` | Riutilizzare un solo formattatore di date per eventi ed EPG (`dynamicChannels.ts`, `epg.ts`) | Con 300 eventi e 36 ricaricamenti la memoria nativa resta stabile |
+| R7 | I1 | `fix/memoria-eventi` | Programmare la volta successiva quando l'orario è già scattato (ricaricamento 02:30, pulizia 02:05, `Live.py`) | Un solo ricaricamento per scatto nei log |
 
 ## Fase 5 — Manutenibilità
 
@@ -143,7 +156,7 @@ In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del ke
 
 | ID | Tema | Stato |
 | --- | --- | --- |
-| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB; cresce `[heap]` (allocatore glibc): 205 MB a 35 h su Node 20, 387 MB a 8 h su Node 26. La crescita procede a salti, non in modo costante: con la stessa configurazione un container Node 26 è rimasto a 83 MiB per 4 h. In corso: registrazione ogni 10 minuti di tre container (Node 20, Node 26, Node 26 con jemalloc) per correlare i salti con i log. S4 (Node 26) sospeso fino all'esito. | In corso dal 22/12/2026 |
+| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB, cresce la memoria nativa, a scatti. Due cause trovate: (1) `loadDynamicChannels` e `purgeOldDynamicEvents` creano un `Intl.DateTimeFormat` per ogni evento, circa 27 KB nativi l'uno: con 300 eventi e 36 ricaricamenti si passa da 6 a 215 MiB su Node 20 e da 10 a 300 su Node 26, contro 19 con un formattatore riutilizzato; (2) i calcoli dell'orario successivo ignorano i millisecondi e per tutto il secondo dello scatto danno attesa zero: alle 02:30 il ricaricamento si ripete ogni 6 ms fino al secondo dopo (stimati 141 MiB, misurati 138). In 22 ore: Node 20 da 264 a 337 MiB, Node 26 da 81 a 446, Node 26 con jemalloc da 70 a 61 con massimo 183. Node 26 non è la causa; jemalloc non la elimina, ma restituisce memoria. Da spiegare: scatto delle 08:24 (sospetta EPG) ed entità di quelli ogni 2 ore. | Diagnosticata il 23/12/2026; correzioni R6 e R7 |
 | I2 | **Captcha uprot cambiato.** `scripts/uprot_resolver.py` e la pagina manuale `/chapta` gestiscono un captcha numerico a 3 cifre (OCR Tesseract, campo `uprot_code`); uprot.net propone ora una griglia di immagini da selezionare per categoria. Il warmup fallisce sempre (10 tentativi su 10) e uprot non viene messo in whitelist; clicka.cc funziona ancora. Il fork non implementerà il riconoscimento automatico delle immagini. Opzioni: pagina `/chapta` adattata alla griglia per la risoluzione manuale, oppure warmup uprot e provider dipendenti (MaxStream) spenti di default (fase 2b). | Da decidere |
 
 ## Rilasci previsti

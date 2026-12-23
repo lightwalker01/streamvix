@@ -38,7 +38,7 @@ Gli updater che "saltano" senza URL partono comunque: il timer gira e scrive nei
 | Link MaxStream via uprot | Risoluzione dello shortener (veloce solo se l'IP è in whitelist) | `scripts/uprot_resolver.py` | — |
 | Trailer | Ricerca su TMDB | — | `trailerEnabled` (attivo di default) |
 | Anime | AnimeUnity, AnimeSaturn, AnimeWorld; mappatura Kitsu/MAL | — | `animeunityEnabled`, `animesaturnEnabled`, `animeworldEnabled` |
-| TV live | Risoluzione del canale (Vavoo, DLHD, TVTap…) | `tvtap_resolver.py` per TVTap | `disableLiveTv` |
+| TV live | Risoluzione del canale (Vavoo, TVTap…) | `tvtap_resolver.py` per TVTap | `disableLiveTv` |
 | DVR | Registrazione tramite EasyProxy | — | `dvrEnabled` |
 | Donazioni | Stream con link di donazione aggiunto alle risposte | — | nessuna |
 

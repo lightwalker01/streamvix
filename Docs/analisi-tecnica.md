@@ -1,15 +1,15 @@
 # StreamViX — Analisi tecnica del fork
 
-20/12/2026
+20/12/2026, aggiornata il 23/12/2026
 
-> **Versione pubblica.** I dettagli tecnici di P2, P3 e P4 (punti esatti nel codice e modalità di sfruttamento) sono omessi finché le vulnerabilità non sono corrette e segnalate all’autore originale.
+> **Versione pubblica.** L’analisi descrive il codice di partenza (upstream v12.4.23); ✅ indica i problemi corretti nel fork. Per P2, P3, P4 e P19 le modalità di sfruttamento sono omesse finché le correzioni non arrivano al progetto originale.
 
 ## Sintesi
 
-StreamViX funziona, ma il codice è un monolite cresciuto per accumulo: due problemi critici di sicurezza, diversi endpoint pubblici senza autenticazione e un consumo di RAM strutturale, non dovuto a un singolo leak.
+StreamViX funziona, ma il codice è un monolite cresciuto per accumulo: due problemi critici di sicurezza, diversi endpoint pubblici senza autenticazione e un consumo di RAM in buona parte strutturale.
 
 - **Perimetro**: fork `lightwalker01/streamvix`, identico all’upstream `qwertyuiop8899/StreamViX` v12.4.23 (ultimo commit 17/12/2026). Circa 39.000 righe TypeScript in `src/` più circa 5.400 righe Python.
-- **Rischi principali**: verifica TLS disattivata per l’intero processo, esecuzione di codice remoto non fidato, un endpoint che fa da proxy HTTP aperto, endpoint di manutenzione pubblici, runtime Node 20 fuori supporto.
+- **Rischi principali**: verifica TLS disattivata per l’intero processo, esecuzione di codice remoto non fidato, endpoint che fanno da proxy HTTP aperto, endpoint di manutenzione pubblici, runtime Node 20 fuori supporto. I primi quattro sono corretti nel fork.
 - **RAM (\~350 MB)**: dovuta soprattutto all’EPG caricato tutto in memoria, ai processi Python affiancati a Node e a un unico processo che carica tutti i provider insieme.
 - **Raccomandazione**: correggere subito con patch puntuali, poi una riscrittura parziale mirata (configurazione del container, scheduler, EPG, cache). Una riscrittura completa non conviene finché ci si appoggia all’upstream per domini ed estrattori. Il lavoro si svolge sul ramo `hardened` del fork (vedi l’ultima sezione).
 
@@ -62,7 +62,7 @@ Tutta la logica vive in un processo Node; scraping pesante, decifrature e OCR so
 3. L’handler stream converte l’ID (IMDb → TMDB, Kitsu → MAL…) e lancia in parallelo i provider attivi.
 4. Ogni provider cerca il titolo sul proprio sito, poi l’estrattore apre la pagina del player e ricava l’URL finale. Alcuni casi passano da Python (Eurostreaming, shortener uprot/clicka con OCR).
 5. Se l’MFP è configurato, gli URL vengono riscritti per passare dal proxy; il risultato finisce in una cache in memoria.
-6. Per i canali TV il percorso è diverso: l’ID viene cercato tra i canali statici e dinamici già in memoria, e il link viene risolto al volo (Vavoo, DLHD, TVTap…).
+6. Per i canali TV il percorso è diverso: l’ID viene cercato tra i canali statici e dinamici già in memoria, e il link viene risolto al volo (Vavoo, TVTap…).
 
 ### Attività in background
 
@@ -84,25 +84,25 @@ L’addon dipende da oltre 80 host esterni, quasi tutti siti di terzi senza gara
 | TV live | `vavoo.to`, TVTap, `dlstreams.pk` / DaddyLive, `newkso.ru`, Sportsonline, Sports99, ThisNot, `cdn-live.tv`, Pluto TV, RAI, Mediaset, Sky | Liste canali e risoluzione dei link | Parzialmente via env (`*_ENV_URL`, `MPDX_URL`, `RM_SOURCE_URL`…) |
 | Guida TV | `github.com/qwertyuiop8899/TV` (`epg.xml`) | EPG | `config/epg_config.json` |
 | Asset upstream | `raw.githubusercontent.com/qwertyuiop8899/*`, `realbestia1/easystreams`, `jsdelivr`, `imgur` | Loghi e `provider_urls.json` remoto | Parzialmente |
-| Proxy | MediaFlow Proxy (tuo), FlareSolverr (opzionale), proxy SOCKS/HTTP | Inoltro e aggiramento di Cloudflare | `MFP_URL`, `MFP_PSW`, `src/config/proxies.ts` |
+| Proxy | MediaFlow Proxy (tuo), FlareSolverr (opzionale), proxy SOCKS/HTTP | Inoltro e aggiramento di Cloudflare | `MFP_URL`, `MFP_PSW` |
 | Ecosistema stremio-italia | `streamvix.stremio-italia.eu`, `tvvoo`, `toastflix`, `dmv`, `streamlists` | Link e banner verso altri servizi | No |
 
 Tre conseguenze pratiche:
 
 - **Dipendenza dall’upstream a runtime**: EPG, `provider_urls.json` e loghi arrivano dai repository dell’autore. Se l’upstream sparisce o cambia, il fork smette di funzionare in parte anche senza aggiornarlo.
 - **Domini letti dal file locale**: `domains.json` viene letto dal disco del container (cache di 12 h). Per avere un dominio aggiornato serve ricostruire l’immagine dopo il sync.
-- **Superficie di fiducia ampia**: playlist e JSON remoti vengono usati così come arrivano, senza validazione, e in un caso il JavaScript scaricato viene eseguito (vedi P2).
+- **Superficie di fiducia ampia**: playlist e JSON remoti vengono usati così come arrivano, senza validazione, e in un caso il JavaScript scaricato veniva eseguito (P2, corretto).
 
 ## Problemi trovati
 
-Su tutta la codebase emergono 18 problemi: 2 critici, 3 alti, 8 medi e 5 bassi. I due critici permettono, nelle condizioni sbagliate, di intercettare il traffico o di eseguire codice sul server.
+Su tutta la codebase emergono 19 problemi: 2 critici, 4 alti, 8 medi e 5 bassi. I due critici permettono, nelle condizioni sbagliate, di intercettare il traffico o di eseguire codice sul server.
 
 | ID | Gravità | Problema e impatto | Dove |
 | --- | --- | --- | --- |
-| P1 | Critica | **TLS disattivato per tutto il processo.** Alla prima chiamata DLHD viene impostato `NODE_TLS_REJECT_UNAUTHORIZED=0`: da quel momento nessuna connessione HTTPS verifica i certificati, comprese quelle verso TMDB, GitHub e il tuo MFP (con password). Altri 6 punti disattivano la verifica localmente. | `src/extractors/dlhd.ts:47` |
-| P2 | Critica | **Esecuzione di codice remoto non fidato.** Un estrattore esegue codice scaricato da un sito terzo con i pieni privilegi di Node: un host compromesso o malevolo può eseguire comandi nel container. Dettagli omessi. | `src/extractors/` |
-| P3 | Alta | **Proxy HTTP aperto.** Un endpoint pubblico scarica URL arbitrari e ne restituisce il contenuto senza autenticazione: l’istanza può essere usata come proxy o per sondare la rete interna. Dettagli omessi. | `src/addon.ts` |
-| P4 | Alta | **Endpoint di manutenzione pubblici.** Diversi endpoint di aggiornamento e amministrazione non chiedono token e avviano download o processi Python: poche richieste bastano a saturare CPU e RAM. Elenco omesso. | `src/addon.ts` |
+| P1 | Critica | **TLS disattivato per tutto il processo.** ✅ Corretto. Alla prima chiamata DLHD viene impostato `NODE_TLS_REJECT_UNAUTHORIZED=0`: da quel momento nessuna connessione HTTPS verifica i certificati, comprese quelle verso TMDB, GitHub e il tuo MFP (con password). Altri 6 punti disattivano la verifica localmente. | `src/extractors/dlhd.ts:47` |
+| P2 | Critica | **Esecuzione di codice remoto non fidato.** ✅ Corretto. Se la decodifica statica falliva, l’estrattore di Dropload eseguiva il JavaScript scaricato con i pieni privilegi di Node: un host compromesso o malevolo poteva eseguire comandi nel container. | `src/extractors/dropload.ts` |
+| P3 | Alta | **Proxy HTTP aperto (DLHD).** ✅ Corretto. Gli endpoint di DLHD scaricavano indirizzi scelti dal chiamante, senza autenticazione: l’istanza poteva essere usata come proxy o per sondare la rete interna. | `src/addon.ts`, `src/extractors/dlhd.ts` |
+| P4 | Alta | **Endpoint di manutenzione pubblici.** ✅ Corretto. Aggiornamenti, ricaricamenti, pulizie e parte dell’area `/admin/` non chiedevano token e avviavano download o processi Python: poche richieste bastavano a saturare CPU e RAM. | `src/addon.ts` |
 | P5 | Alta | **Runtime fuori supporto.** L’immagine base è `node:20-slim`; Node 20 ha concluso il supporto ad aprile 2026 e non riceve più patch di sicurezza. | `Dockerfile` |
 | P6 | Media | **Processi Python senza controllo.** Nessun limite di concorrenza (Eurostreaming ne avvia uno per richiesta, più un secondo solo per stampare la versione). Al timeout il processo riceve SIGKILL e i suoi figli (es. tesseract) restano orfani; Node come PID 1 non li raccoglie e diventano zombie. | `eurostreaming-provider.ts`, `shortenerResolver.ts`, `addon.ts` |
 | P7 | Media | **Cache senza limite.** `dynamicStreamCache`, `vavooCleanCache`, `lastIpByStreamId`, `tvtapStreamCache`, `pageCache` di Toon (HTML interi), cache di CB01, Freeshot e anime-core non vengono mai svuotate: la memoria cresce con il traffico. | vari file |
@@ -115,12 +115,37 @@ Su tutta la codebase emergono 18 problemi: 2 critici, 3 alti, 8 medi e 5 bassi. 
 | P14 | Bassa | **docker-compose minimale.** Niente `restart`, `init`, `env_file`, limite di memoria o volume: le cache si perdono a ogni ricreazione del container e vengono riscaricate. | `docker-compose.yml` |
 | P15 | Bassa | **Codice morto e duplicato.** 11 file di backup versionati, blocchi marcati “(RIMOSSO)”, lo script `start` non più usato, `jsdom` tra le dipendenze ma mai importato, quattro client HTTP diversi (axios, node-fetch, undici, got-scraping). Il parser M3U di Z-Eventi e AK-Eventi è copiato pari pari. | tutto il repository |
 | P16 | Bassa | **Porta che cambia da sola.** Se la 7860 è occupata, il server prova fino alla 7870 senza fermarsi: nel container resta in ascolto su una porta non pubblicata e sembra spento. | `src/addon.ts:9686` |
-| P17 | Bassa | **Password MFP nell’URL.** La configurazione, password MFP compresa, viaggia in base64 nell’URL del manifest e finisce nei log quando il debug è attivo. È un limite di Stremio, ma va tenuto presente prima di condividere il link o i log. | middleware in `src/addon.ts` |
+| P17 | Bassa | **Password MFP nell’URL.** ✅ Mascherata nei log; resta nell’URL. La configurazione, password MFP compresa, viaggia in base64 nell’URL del manifest e finisce nei log quando il debug è attivo. È un limite di Stremio, ma va tenuto presente prima di condividere il link o i log. | middleware in `src/addon.ts` |
 | P18 | Media | **Variabili documentate senza effetto.** `Enable_Live_TV`, `ANIMEUNITY_ENABLED`, `ANIMESATURN_ENABLED` e `BOTHLINK` sono nel README ma il codice non le legge (le ultime tre solo da `src/utils/config.ts`, che nessuno importa). `DISABLE_LIVE_EVENTS` è fissata a `false` nel codice. Le funzioni si scelgono per utente dalla pagina di configurazione, ma aggiornamenti e processi in background partono sempre: oggi non c’è modo di spegnerli. | `src/addon.ts:61`, `src/utils/config.ts`, `README.md` |
+| P19 | Alta | **Proxy HTTP aperto (VixSrc).** ✅ Corretto. Trovato il 22/12/2026: `/vixsynthetic` aveva lo stesso difetto di P3, su una funzione usata per film e serie. | `src/addon.ts`, `src/extractor.ts` |
+
+### Correzioni di sicurezza e verifiche
+
+Stato al 23/12/2026. Ogni difetto è stato riprodotto in locale sul codice di partenza e riprovato dopo la correzione.
+
+| ID | Correzione nel fork | Prima | Dopo |
+| --- | --- | --- | --- |
+| P1 | Verifica TLS non più disattivata per tutto il processo; con la rimozione di DLHD sparisce anche l’eccezione locale | — | Nessuna occorrenza di `NODE_TLS_REJECT_UNAUTHORIZED` nel codice |
+| P2 | Solo decodifica statica in `dropload.ts` | Codice della pagina eseguito | Non eseguito; una pagina regolare di prova dà lo stesso URL |
+| P3 | Rimossi endpoint, estrattore e link di DLHD: il servizio non esiste più | Contenuto interno restituito | 404 |
+| P4 | `src/utils/adminGuard.ts`: serve `ADMIN_TOKEN`; se manca, gli endpoint sono disattivati | 200 senza token | 403 senza `ADMIN_TOKEN` configurato, 401 con token errato, 200 con token corretto |
+| P19 | `src/utils/urlSigning.ts`: `/vixsynthetic` accetta solo URL firmati dall’addon (HMAC) e restituisce solo playlist HLS | Contenuto interno restituito | 403 senza firma; una playlist firmata funziona |
+
+Effetti e limiti:
+
+- I link VixSrc FHD generati dall’addon scadono al riavvio. Per mantenerli validi, o con più repliche dietro un bilanciatore, impostare `STREAMVIX_URL_SIGNING_KEY`.
+- Gli URL verso il proxy MFP configurato dall’utente vengono firmati: chi indica un proprio host come MFP può farlo contattare dall’addon, ma riceve solo playlist HLS.
+- `/live/reload` e `/static/reload` restano senza token: li usano gli updater interni e rileggono solo file già sul disco.
+- `/chapta` ha un token separato, `CHAPTA_TOKEN`: va impostato se l’istanza è raggiungibile da Internet.
+- `LIVE_UPDATE_TOKEN`, `PPV_RELOAD_TOKEN` e `STATIC_RELOAD_TOKEN`, se impostati, restano validi per i rispettivi endpoint.
+- `/debug/fetch` (documentato in `DEBUG_FETCH.md`) è per scelta un proxy con autenticazione: è spento finché `DEBUG_PROXY_TOKEN` non è impostato. In produzione va lasciato spento, perché chi ha il token può raggiungere anche la rete interna.
+- Tre canali statici puntano ancora a DLHD attraverso il proxy MFP dell’utente.
 
 ## Consumo di RAM
 
-I circa 350 MB osservati sono coerenti con la struttura del progetto: non c’è un singolo leak, ma tre fattori che si sommano. Le cifre che seguono vengono dalla lettura del codice, non da misure; per i numeri reali c’è `/admin/heap-snapshot`, attivabile impostando `ADMIN_TOKEN`.
+> Aggiornamento del 23/12/2026: alle cause strutturali si aggiungono due difetti che fanno crescere la memoria nativa nel tempo. Diagnosi e correzioni previste sono in [execution-plan.md](execution-plan.md), voce I1.
+
+I circa 350 MB osservati sono coerenti con la struttura del progetto: tre fattori si sommano. Le cifre che seguono vengono dalla lettura del codice, non da misure; per i numeri reali c’è `/admin/heap-snapshot`, attivabile impostando `ADMIN_TOKEN`.
 
 - **EPG (P8)**: durante l’aggiornamento convivono il buffer scaricato, la stringa decodificata e gli oggetti analizzati. Per un file da 40 MB il picco può superare i 100 MB. Dopo il picco V8 raramente restituisce la memoria al sistema, quindi l’RSS del container resta alto.
 - **Processi Python (P6)**: ogni interprete con `curl_cffi`, `lxml` e `requests` occupa indicativamente 30–60 MB. All’avvio ne girano diversi insieme (Vavoo, TVTap, `Live.py`, PPV, warmup OCR), più uno per ogni richiesta Eurostreaming. Rientrano nel conteggio del container.
@@ -150,9 +175,9 @@ La strada consigliata è in due tempi: patch puntuali subito sui problemi critic
 
 ### Patch puntuali
 
-1. **P1** — togliere `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'` e, se serve, passare un `https.Agent({ rejectUnauthorized: false })` solo alle chiamate DLHD.
-2. **P2** — rimuovere l’esecuzione di codice remoto, mantenendo i metodi di estrazione statici già presenti.
-3. **P3, P4** — un unico middleware che richiede `ADMIN_TOKEN` su tutti gli endpoint di servizio, più una whitelist di host ammessi per l’endpoint proxy.
+1. **P1** — togliere `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'` e, se serve, passare un `https.Agent({ rejectUnauthorized: false })` solo alle chiamate DLHD. ✅
+2. **P2** — rimuovere l’esecuzione di codice remoto, mantenendo i metodi di estrazione statici già presenti. ✅
+3. **P3, P4, P19** — un unico middleware che richiede `ADMIN_TOKEN` sugli endpoint di servizio; DLHD rimosso; URL firmati per `/vixsynthetic` (una whitelist di host non è possibile, perché l’URL può passare dal proxy MFP dell’utente). ✅
 4. **P5, P13** — passare a `node:26-slim` (LTS attiva fino a ottobre 2027, supporto fino ad aprile 2029; Node 22 termina ad aprile 2027) con build multi-stage: compilazione in uno stadio, runtime con solo `dist/`, dipendenze di produzione e pacchetti Python. Aggiungere `.dockerignore`, togliere `pnpm add undici` e generare un `pnpm-lock.yaml`.
 5. **P6, P14** — nel compose: `init: true`, `restart: unless-stopped`, `env_file: .env`, `mem_limit`, un volume per `cache/` e un `healthcheck` su `/manifest.json`.
 6. **P8** — nel controllo iniziale di `updateEPG` usare `lastUpdate` invece di `initialized`, così la cache valida evita il download all’avvio.
@@ -210,7 +235,7 @@ Le frecce continue sono automatiche, quella tratteggiata è una scelta manuale; 
 
 ### Segnalazioni all’upstream
 
-P2 e P3 vanno segnalati all’autore in privato prima di pubblicare dettagli o correzioni con titoli espliciti, perché esistono istanze pubbliche ancora esposte. Per P5 e P17 basta sostenere le PR già aperte (#773, #763, #765). Le altre patch si possono proporre come PR piccole e disattivate di default, sul modello di quelle già integrate.
+P1–P4 e P19 sono stati segnalati in privato all’autore, che non segue più attivamente il progetto. Le correzioni verranno proposte come PR dopo la prova su un’installazione reale e l’integrazione in `hardened`. Per P5 e P17 basta sostenere le PR già aperte (#773, #763, #765). Le altre patch si possono proporre come PR piccole e disattivate di default, sul modello di quelle già integrate.
 
 ### Quando rivedere la strategia
 
