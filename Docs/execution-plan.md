@@ -22,14 +22,14 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 | 1 — Automazione | Completata: sync giornaliero (#1), pubblicazione GHCR (#2, #3), CI con controlli obbligatori (#4) |
 | 2 — Sicurezza | S1 (#5), S5 (#6), S2, S3 e S6 (#8) integrati; le stesse correzioni sono integrate nell'upstream (PR #779, #780, #781); S4 (Node 26) riprende dopo le correzioni alla memoria |
 | 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F7 in attesa di via libera |
-| 4 — RAM e stabilità | R6 e R7 anticipati: scritti e provati in locale nel ramo `fix/memoria-eventi`; misura su CasaOS in corso: dopo 17 ore +6 MiB invece di +191 |
+| 4 — RAM e stabilità | R6 e R7 anticipati: scritti e provati in locale nel ramo `fix/memoria-eventi`; misurati su CasaOS: in 24 ore e 40 minuti +14 MiB invece di +192 |
 | 3, resto della 4, 5 | Da iniziare |
 
 ### Ordine di esecuzione (rivisto il 23/12/2026)
 
 1. **Sicurezza**: S2, S3 e S6. ✅ Integrate con la PR #8.
 2. **Segnalazione upstream**: ✅ PR #779, #780 e #781 integrate nell'upstream il 23/12/2026.
-3. **Memoria**: R6 e R7, anticipati dalla fase 4; misura di almeno 24 ore in corso, [esito parziale](#misura-su-casaos-memoria).
+3. **Memoria**: R6 e R7, anticipati dalla fase 4; [misura di 24 ore](#misura-su-casaos-memoria) completata.
 4. **Node 26**: S4. Prima, senza attendere la memoria, Node 22 (S7): chiude CVE-2026-111497 ed è supportato fino ad aprile 2027.
 5. **Profilo minimo**: F2–F7.
 6. **Immagine**, poi il resto delle fasi 4 e 5.
@@ -159,16 +159,19 @@ In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del ke
 
 ### Misura su CasaOS (memoria)
 
-Due container avviati insieme, senza porte esposte e quindi senza traffico, entrambi con Node 20: uno senza e uno con R6 e R7. Un campione ogni 10 minuti, dalle 16:31 del 23/12/2026 alle 09:51 del 24/12/2026 (17 ore e 20 minuti). Valori in MiB. Esito parziale: la misura prosegue fino ad almeno 24 ore.
+Due container avviati insieme, senza porte esposte e quindi senza traffico, entrambi con Node 20: uno senza e uno con R6 e R7. Un campione ogni 10 minuti, dalle 16:31 del 23/12/2026 alle 17:11 del 24/12/2026 (24 ore e 40 minuti). Valori in MiB.
 
 | | Senza correzioni | Con correzioni |
 | --- | --- | --- |
 | Inizio | 57 | 58 |
-| Massimo | 252 | 66 |
-| Fine | 248 | 64 |
+| Massimo | 253 | 72 |
+| Fine | 249 | 72 |
 | Tra le 02:01 e le 02:11 (pulizia delle 02:05 e `Live.py` delle 02:10) | +130 | 0 |
 | Tra le 02:21 e le 02:31 (ricaricamento delle 02:30) | +10 | 0 |
 | `Live.py` delle 20:10, 22:10 e 00:10 | +12, +15, +14 | 0, 0, +1 |
+| Tra le 16:21 e le 16:31 del 24/12 | 0 | +6 |
+
+Lo scalino delle 16:31 non è spiegato. L'orario coincide con i lavori che si ripetono ogni 12 ore dall'avvio (sospetti: guida TV e cache Vavoo), ma alle 04:31 non c'era stato. La misura prosegue fino a 48 ore per vedere se si ripete.
 
 La misura copre i lavori interni, non la memoria usata durante le richieste.
 
@@ -188,7 +191,7 @@ La misura copre i lavori interni, non la memoria usata durante le richieste.
 
 | ID | Tema | Stato |
 | --- | --- | --- |
-| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB, cresce la memoria nativa, a scatti. Due cause trovate: (1) `loadDynamicChannels` e `purgeOldDynamicEvents` creano un `Intl.DateTimeFormat` per ogni evento, circa 27 KB nativi l'uno: con 300 eventi e 36 ricaricamenti si passa da 6 a 215 MiB su Node 20 e da 10 a 300 su Node 26, contro 19 con un formattatore riutilizzato; (2) i calcoli dell'orario successivo ignorano i millisecondi e per tutto il secondo dello scatto danno attesa zero: alle 02:30 il ricaricamento si ripete ogni 6 ms fino al secondo dopo (stimati 141 MiB, misurati 138). In 22 ore: Node 20 da 264 a 337 MiB, Node 26 da 81 a 446, Node 26 con jemalloc da 70 a 61 con massimo 183. Node 26 non è la causa; jemalloc non la elimina, ma restituisce memoria. Da spiegare: scatto delle 08:24 (sospetta EPG) ed entità di quelli ogni 2 ore. | Diagnosticata il 23/12/2026; corretta con R6 e R7; la misura parziale del 24/12/2026 su CasaOS lo conferma, manca il completamento delle 24 ore |
+| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB, cresce la memoria nativa, a scatti. Due cause trovate: (1) `loadDynamicChannels` e `purgeOldDynamicEvents` creano un `Intl.DateTimeFormat` per ogni evento, circa 27 KB nativi l'uno: con 300 eventi e 36 ricaricamenti si passa da 6 a 215 MiB su Node 20 e da 10 a 300 su Node 26, contro 19 con un formattatore riutilizzato; (2) i calcoli dell'orario successivo ignorano i millisecondi e per tutto il secondo dello scatto danno attesa zero: alle 02:30 il ricaricamento si ripete ogni 6 ms fino al secondo dopo (stimati 141 MiB, misurati 138). In 22 ore: Node 20 da 264 a 337 MiB, Node 26 da 81 a 446, Node 26 con jemalloc da 70 a 61 con massimo 183. Node 26 non è la causa; jemalloc non la elimina, ma restituisce memoria. Da spiegare: scatto delle 08:24 (sospetta EPG) ed entità di quelli ogni 2 ore. | Diagnosticata il 23/12/2026; corretta con R6 e R7; confermato dalla misura di 24 ore su CasaOS del 24/12/2026. Da chiarire uno scalino di 6 MiB |
 | I2 | **Captcha uprot cambiato.** `scripts/uprot_resolver.py` e la pagina manuale `/chapta` gestiscono un captcha numerico a 3 cifre (OCR Tesseract, campo `uprot_code`); uprot.net propone ora una griglia di immagini da selezionare per categoria. Il warmup fallisce sempre (10 tentativi su 10) e uprot non viene messo in whitelist; clicka.cc funziona ancora. Il fork non implementerà il riconoscimento automatico delle immagini. Opzioni: pagina `/chapta` adattata alla griglia per la risoluzione manuale, oppure warmup uprot e provider dipendenti (MaxStream) spenti di default (fase 2b). | Da decidere |
 
 ## Rilasci previsti
