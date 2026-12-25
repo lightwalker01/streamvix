@@ -1,8 +1,10 @@
 # Execution plan — ramo `hardened`
 
-Bozza del 20/12/2026, aggiornata il 24/12/2026. Riferimenti ai problemi (P1–P19): [analisi-tecnica.md](analisi-tecnica.md).
+Bozza del 20/12/2026, aggiornata il 25/12/2026. Riferimenti ai problemi (P1–P19): [analisi-tecnica.md](analisi-tecnica.md).
 
 Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, più leggero e pubblicato come immagine propria. Il lavoro è diviso in fasi; ogni attività è un ramo e una pull request verso `hardened`.
+
+> **Dal 25/12/2026 il fork riceve solo correzioni di sicurezza**, finché un addon più leggero non lo sostituisce. Profilo minimo, immagine più leggera, resto della fase 4 e fase 5 sono sospesi: restano descritti qui come riferimento. Vedi [Decisioni](#decisioni).
 
 ## Regole di lavoro
 
@@ -14,31 +16,34 @@ Obiettivo: un fork che resti allineato all'upstream sui domini, ma più sicuro, 
 - **Versioni** `vX.Y.Z-hN` (es. `v12.4.23-h1`), changelog in `Docs/CHANGELOG.md`.
 - **Misurare prima e dopo**: dimensione immagine, RSS a riposo e picco durante l'aggiornamento EPG.
 
-## Stato al 24/12/2026
+## Stato al 25/12/2026
 
 | Fase | Stato |
 | --- | --- |
 | 0 — Impostazioni | Completata (passi 1–8) |
 | 1 — Automazione | Completata: sync giornaliero (#1), pubblicazione GHCR (#2, #3), CI con controlli obbligatori (#4) |
-| 2 — Sicurezza | S1 (#5), S5 (#6), S2, S3 e S6 (#8) integrati; le stesse correzioni sono integrate nell'upstream (PR #779, #780, #781); S4 (Node 26) riprende dopo le correzioni alla memoria |
-| 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F7 in attesa di via libera |
-| 4 — RAM e stabilità | R6 e R7 anticipati: scritti e provati in locale nel ramo `fix/memoria-eventi`; misurati su CasaOS: in 24 ore e 40 minuti +14 MiB invece di +192 |
-| 3, resto della 4, 5 | Da iniziare |
+| 2 — Sicurezza | S1 (#5), S5 (#6), S2, S3 e S6 (#8) integrati; le stesse correzioni sono integrate nell'upstream (PR #779, #780, #781); S7 (Node 22, #9) integrato; S4 (Node 26) rimandato: da fare prima del 30/04/2027, fine del supporto a Node 22 |
+| 2b — Profilo minimo | F1 completato ([feature-inventory.md](feature-inventory.md)); F2–F7 sospesi |
+| 4 — RAM e stabilità | R6 e R7 integrati (#10) e proposti all'upstream (PR #782); su CasaOS, in quasi 42 ore, +17 MiB invece di +198. Il resto è sospeso |
+| 3 e 5 | Sospese |
 
-### Ordine di esecuzione (rivisto il 23/12/2026)
+### Ordine di esecuzione (rivisto il 25/12/2026)
 
 1. **Sicurezza**: S2, S3 e S6. ✅ Integrate con la PR #8.
 2. **Segnalazione upstream**: ✅ PR #779, #780 e #781 integrate nell'upstream il 23/12/2026.
-3. **Memoria**: R6 e R7, anticipati dalla fase 4; [misura di 24 ore](#misura-su-casaos-memoria) completata.
-4. **Node 26**: S4. Prima, senza attendere la memoria, Node 22 (S7): chiude CVE-2026-111497 ed è supportato fino ad aprile 2027.
-5. **Profilo minimo**: F2–F7.
-6. **Immagine**, poi il resto delle fasi 4 e 5.
+3. **Node 22**: S7. ✅ Integrato con la PR #9: chiude CVE-2026-111497 ed è supportato fino al 30/04/2027.
+4. **Memoria**: R6 e R7, anticipati dalla fase 4. ✅ Integrati con la PR #10; [misura su CasaOS](#misura-su-casaos-memoria) completata; PR upstream #782 aperta il 25/12/2026.
+5. **Node 26**: S4, prima del 30/04/2027, se il fork è ancora in uso.
+6. **Nuove falle** nel codice o nelle dipendenze: corrette quando emergono.
+
+Sospesi: profilo minimo (F2–F7), immagine (fase 3), resto della fase 4, fase 5.
 
 ## Decisioni
 
 | Tema | Decisione |
 | --- | --- |
-| Funzioni attive di default | Solo film e serie. Tutto il resto (anime, TV live, eventi, EPG, DVR, trailer…) spento davvero e attivabile da variabile nel compose |
+| Ambito del fork (25/12/2026) | Solo correzioni di sicurezza, finché un addon più leggero non lo sostituisce. Restano attivi la sincronizzazione dei domini e la pubblicazione dell'immagine |
+| Funzioni attive di default (sospesa con la fase 2b) | Solo film e serie. Tutto il resto (anime, TV live, eventi, EPG, DVR, trailer…) spento davvero e attivabile da variabile nel compose |
 | Piattaforma immagine | Solo `linux/amd64` |
 | Registro immagine | GHCR, pacchetto **pubblico** (CasaOS non gestisce bene le immagini private; l'immagine non contiene segreti) |
 | Identità dei commit | `lightwalker01 <7263833+lightwalker01@users.noreply.github.com>`, per commit e tag |
@@ -64,7 +69,7 @@ Da fare a mano su GitHub, dal browser, prima di attivare l'automazione. Tutti i 
 Checklist:
 
 - [x] 1 Actions attive
-- [x] 2 Workflow upstream disattivati (`Update Domains` risulta già spento da GitHub, come tutti i workflow pianificati dei fork)
+- [x] 2 Workflow upstream disattivati (`Update Domains` era rimasto attivo: spento a mano il 25/12/2026. Non aveva mai modificato `hardened`)
 - [x] 3 `hardened` predefinito
 - [x] 4–5 Token e secret `UPSTREAM_SYNC_TOKEN` (da verificare alla prima esecuzione di A1)
 - [x] 6 Permessi Actions in scrittura
@@ -83,7 +88,7 @@ Checklist:
 
 ## Fase 2 — Sicurezza
 
-Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A4 (controlli automatici sulle PR, così ogni correzione viene verificata), poi S1 e S5, quindi S2, S3 e S6 insieme dopo la segnalazione privata all'autore originale. S4 segue le correzioni alla memoria.
+Priorità massima: da completare prima del primo rilascio `-h1`. Ordine: prima A4 (controlli automatici sulle PR, così ogni correzione viene verificata), poi S1 e S5, quindi S2, S3 e S6 insieme dopo la segnalazione privata all'autore originale. S4 va fatto prima del 30/04/2027.
 
 | ID | Problema | Ramo | Intervento | Criterio di accettazione |
 | --- | --- | --- | --- | --- |
@@ -108,7 +113,7 @@ Container costruito dal ramo `fix/sicurezza` e confrontato con l'istanza in uso,
 
 VixSrc FHD funziona su 7 titoli su 7. Gli endpoint protetti rispondono come previsto.
 
-## Fase 2b — Profilo minimo: solo film e serie
+## Fase 2b — Profilo minimo: solo film e serie (sospesa)
 
 Le funzioni non usate oggi restano attive di default e consumano RAM anche se nessuno le chiama. In questo fork tutto ciò che non è film e serie va spento davvero: niente timer, niente download, niente processi Python, niente moduli caricati e niente cataloghi nel manifest. Ogni funzione si riaccende con una variabile nel compose.
 
@@ -124,7 +129,7 @@ Le funzioni non usate oggi restano attive di default e consumano RAM anche se ne
 
 Questa fase riduce la RAM più di tutte le altre. Va misurata contro la base C0.
 
-## Fase 3 — Immagine e container
+## Fase 3 — Immagine e container (sospesa)
 
 | ID | Problema | Ramo | Intervento | Criterio di accettazione |
 | --- | --- | --- | --- | --- |
@@ -145,7 +150,7 @@ Immagine `ghcr.io/lightwalker01/streamvix:sha-69aef88` (codice upstream v12.4.23
 
 In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del kernel, recuperabile. Il picco viene dai processi Python a breve vita (`Live.py`, warmup OCR), che partono anche con `Enable_Live_TV=false` perché quella variabile non ha effetto (P18). La misura a 24 ore dirà quanto cresce `anon` nel tempo (P7).
 
-## Fase 4 — RAM e stabilità
+## Fase 4 — RAM e stabilità (sospesa, salvo R6 e R7)
 
 | ID | Problema | Ramo | Intervento | Criterio di accettazione |
 | --- | --- | --- | --- | --- |
@@ -159,23 +164,25 @@ In 2 ore il processo node cresce poco (+31 MiB); la parte `file` è cache del ke
 
 ### Misura su CasaOS (memoria)
 
-Due container avviati insieme, senza porte esposte e quindi senza traffico, entrambi con Node 20: uno senza e uno con R6 e R7. Un campione ogni 10 minuti, dalle 16:31 del 23/12/2026 alle 17:11 del 24/12/2026 (24 ore e 40 minuti). Valori in MiB.
+Due container avviati insieme, senza porte esposte e quindi senza traffico, entrambi con Node 20: uno senza e uno con R6 e R7. Un campione ogni 10 minuti, dalle 16:31 del 23/12/2026 alle 10:12 del 25/12/2026 (41 ore e 41 minuti). Valori in MiB.
 
 | | Senza correzioni | Con correzioni |
 | --- | --- | --- |
 | Inizio | 57 | 58 |
-| Massimo | 253 | 72 |
-| Fine | 249 | 72 |
-| Tra le 02:01 e le 02:11 (pulizia delle 02:05 e `Live.py` delle 02:10) | +130 | 0 |
-| Tra le 02:21 e le 02:31 (ricaricamento delle 02:30) | +10 | 0 |
+| Massimo | 257 | 78 |
+| Fine | 255 | 75 |
+| Tra le 02:01 e le 02:11 del 24/12 (pulizia delle 02:05 e `Live.py` delle 02:10) | +130 | 0 |
+| Tra le 02:21 e le 02:31 del 24/12 (ricaricamento delle 02:30) | +10 | 0 |
 | `Live.py` delle 20:10, 22:10 e 00:10 | +12, +15, +14 | 0, 0, +1 |
 | Tra le 16:21 e le 16:31 del 24/12 | 0 | +6 |
 
-Lo scalino delle 16:31 non è spiegato. L'orario coincide con i lavori che si ripetono ogni 12 ore dall'avvio (sospetti: guida TV e cache Vavoo), ma alle 04:31 non c'era stato. La misura prosegue fino a 48 ore per vedere se si ripete.
+Lo scalino delle 16:31 non è spiegato. L'orario coincide con i lavori che si ripetono ogni 12 ore dall'avvio (sospetti: guida TV e cache Vavoo), ma alle 04:31 non c'era stato e non si è ripetuto nemmeno verso le 04:30 del 25/12. La misura è chiusa.
+
+Il ciclo è visibile anche nei log dell'istanza in uso, con l'immagine precedente alla correzione: alle 10:10 del 25/12/2026 `Live.py` è partito 6 volte di fila, con attesa zero dopo ognuna delle prime cinque.
 
 La misura copre i lavori interni, non la memoria usata durante le richieste.
 
-## Fase 5 — Manutenibilità
+## Fase 5 — Manutenibilità (sospesa)
 
 | ID | Problema | Ramo | Intervento |
 | --- | --- | --- | --- |
@@ -191,17 +198,15 @@ La misura copre i lavori interni, non la memoria usata durante le richieste.
 
 | ID | Tema | Stato |
 | --- | --- | --- |
-| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB, cresce la memoria nativa, a scatti. Due cause trovate: (1) `loadDynamicChannels` e `purgeOldDynamicEvents` creano un `Intl.DateTimeFormat` per ogni evento, circa 27 KB nativi l'uno: con 300 eventi e 36 ricaricamenti si passa da 6 a 215 MiB su Node 20 e da 10 a 300 su Node 26, contro 19 con un formattatore riutilizzato; (2) i calcoli dell'orario successivo ignorano i millisecondi e per tutto il secondo dello scatto danno attesa zero: alle 02:30 il ricaricamento si ripete ogni 6 ms fino al secondo dopo (stimati 141 MiB, misurati 138). In 22 ore: Node 20 da 264 a 337 MiB, Node 26 da 81 a 446, Node 26 con jemalloc da 70 a 61 con massimo 183. Node 26 non è la causa; jemalloc non la elimina, ma restituisce memoria. Da spiegare: scatto delle 08:24 (sospetta EPG) ed entità di quelli ogni 2 ore. | Diagnosticata il 23/12/2026; corretta con R6 e R7; confermato dalla misura di 24 ore su CasaOS del 24/12/2026. Da chiarire uno scalino di 6 MiB |
-| I2 | **Captcha uprot cambiato.** `scripts/uprot_resolver.py` e la pagina manuale `/chapta` gestiscono un captcha numerico a 3 cifre (OCR Tesseract, campo `uprot_code`); uprot.net propone ora una griglia di immagini da selezionare per categoria. Il warmup fallisce sempre (10 tentativi su 10) e uprot non viene messo in whitelist; clicka.cc funziona ancora. Il fork non implementerà il riconoscimento automatico delle immagini. Opzioni: pagina `/chapta` adattata alla griglia per la risoluzione manuale, oppure warmup uprot e provider dipendenti (MaxStream) spenti di default (fase 2b). | Da decidere |
+| I1 | **Perdita di memoria nativa.** L'heap JavaScript resta a ~40 MB, cresce la memoria nativa, a scatti. Due cause trovate: (1) `loadDynamicChannels` e `purgeOldDynamicEvents` creano un `Intl.DateTimeFormat` per ogni evento, circa 27 KB nativi l'uno: con 300 eventi e 36 ricaricamenti si passa da 6 a 215 MiB su Node 20 e da 10 a 300 su Node 26, contro 19 con un formattatore riutilizzato; (2) i calcoli dell'orario successivo ignorano i millisecondi e per tutto il secondo dello scatto danno attesa zero: alle 02:30 il ricaricamento si ripete ogni 6 ms fino al secondo dopo (stimati 141 MiB, misurati 138). In 22 ore: Node 20 da 264 a 337 MiB, Node 26 da 81 a 446, Node 26 con jemalloc da 70 a 61 con massimo 183. Node 26 non è la causa; jemalloc non la elimina, ma restituisce memoria. Da spiegare: scatto delle 08:24 (sospetta EPG) ed entità di quelli ogni 2 ore. | Diagnosticata il 23/12/2026; corretta con R6 e R7; confermato dalla misura di quasi 42 ore su CasaOS, chiusa il 25/12/2026. Resta senza spiegazione uno scalino di 6 MiB |
+| I2 | **Captcha uprot cambiato.** `scripts/uprot_resolver.py` e la pagina manuale `/chapta` gestiscono un captcha numerico a 3 cifre (OCR Tesseract, campo `uprot_code`); uprot.net propone ora una griglia di immagini da selezionare per categoria. Il warmup fallisce sempre (10 tentativi su 10) e uprot non viene messo in whitelist; clicka.cc funziona ancora. Il fork non implementerà il riconoscimento automatico delle immagini. Opzioni: pagina `/chapta` adattata alla griglia per la risoluzione manuale, oppure warmup uprot e provider dipendenti (MaxStream) spenti di default (fase 2b). | Sospesa con la fase 2b |
 
 ## Rilasci previsti
 
 | Versione | Contenuto |
 | --- | --- |
-| `v12.4.23-h1` | Fasi 0–2: automazione e sicurezza |
-| `v12.4.23-h2` | Fase 2b e fase 3: profilo minimo, immagine e container |
-| `v12.4.23-h3` | Fase 4: RAM e stabilità |
-| successive | Fase 5, a blocchi |
+| `v12.4.23-h1` | Fasi 0–2 con Node 22, più le correzioni alla memoria (R6 e R7) |
+| successive | Solo correzioni di sicurezza |
 
 La parte `X.Y.Z` segue la versione upstream di partenza al momento del rilascio.
 
