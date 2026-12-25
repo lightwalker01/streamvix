@@ -131,7 +131,22 @@ Stato al 23/12/2026. Ogni difetto è stato riprodotto in locale sul codice di pa
 | P4 | `src/utils/adminGuard.ts`: serve `ADMIN_TOKEN`; se manca, gli endpoint sono disattivati | 200 senza token | 403 senza `ADMIN_TOKEN` configurato, 401 con token errato, 200 con token corretto |
 | P19 | `src/utils/urlSigning.ts`: `/vixsynthetic` accetta solo URL firmati dall’addon (HMAC) e restituisce solo playlist HLS | Contenuto interno restituito | 403 senza firma; una playlist firmata funziona |
 
-Effetti e limiti:
+#### Dropload: perché il codice è stato tolto e non isolato
+
+Il blocco rimosso era l'ultimo tentativo dell'estrattore, usato solo quando la pagina contiene uno script compresso `eval(function(p,a,c,k,e,d)…` e la decodifica statica non trova l'indirizzo. Era chiamato "sandbox", ma `new Function` nascondeva solo `window` ed `eval`: il codice scaricato vedeva comunque `process`.
+
+I casi reali che copriva non sono documentati: il blocco è già nel primo caricamento del file (settembre 2025). In teoria serviva per varianti anomale di quel formato. Quello standard è coperto dalla libreria `unpacker`, che sostituisce solo testo e non esegue nulla.
+
+| Alternativa | Isolamento | Costo |
+| --- | --- | --- |
+| Modulo `vm` di Node | Insufficiente: non è una barriera di sicurezza | Nessuno |
+| QuickJS in WebAssembly | Buono: motore separato, senza accesso a file, rete o processo | Una dipendenza e memoria a ogni uso |
+| `isolated-vm` | Buono | Modulo nativo, da ricompilare a ogni cambio di Node |
+| Processo separato con permessi ridotti | Dipende dalla configurazione | Più lento, più RAM |
+
+Senza un caso reale noto, una sandbox aggiungerebbe codice non verificabile: per questo il blocco è stato rimosso. Se un link valido non funzionasse, il primo passo è estendere la decodifica statica; QuickJS, con limiti di tempo e memoria, è l'alternativa se non bastasse.
+
+#### Effetti e limiti
 
 - I link VixSrc FHD generati dall’addon scadono al riavvio. Per mantenerli validi, o con più repliche dietro un bilanciatore, impostare `STREAMVIX_URL_SIGNING_KEY`.
 - Gli URL verso il proxy MFP configurato dall’utente vengono firmati: chi indica un proprio host come MFP può farlo contattare dall’addon, ma riceve solo playlist HLS.
@@ -143,7 +158,7 @@ Effetti e limiti:
 
 ## Consumo di RAM
 
-> Aggiornamento del 23/12/2026: alle cause strutturali si aggiungono due difetti che fanno crescere la memoria nativa nel tempo. Diagnosi e correzioni previste sono in [execution-plan.md](execution-plan.md), voce I1.
+> Aggiornamento del 23/12/2026: alle cause strutturali si aggiungono due difetti che fanno crescere la memoria nativa nel tempo. Entrambi sono corretti; diagnosi e misure sono in [execution-plan.md](execution-plan.md), voce I1.
 
 I circa 350 MB osservati sono coerenti con la struttura del progetto: tre fattori si sommano. Le cifre che seguono vengono dalla lettura del codice, non da misure; per i numeri reali c’è `/admin/heap-snapshot`, attivabile impostando `ADMIN_TOKEN`.
 
